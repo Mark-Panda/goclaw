@@ -95,6 +95,11 @@ func (h *Handler) registerSystemMethods() {
 		}, nil
 	})
 
+	// ping - 心跳，用于 Web 端保活与检测半开连接
+	h.registry.Register("ping", func(sessionID string, params map[string]interface{}) (interface{}, error) {
+		return map[string]interface{}{"pong": true, "ts": time.Now().Unix()}, nil
+	})
+
 	// logs - 获取日志
 	h.registry.Register("logs.get", func(sessionID string, params map[string]interface{}) (interface{}, error) {
 		lines := 100

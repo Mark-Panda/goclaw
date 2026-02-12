@@ -2,8 +2,7 @@
 
 Go 语言版本的 OpenClaw - 一个功能强大的 AI Agent 框架。
 
-[![License](https://img.shields.io/:license-MIT-blue.svg)](https://opensource.org/licenses/MIT) [![go.dev reference](https://img.shields.io/badge/go.dev-reference-007d9c?logo=go&logoColor=white&style=flat-square)](https://pkg.go.dev/github.com/smallnest/goclaw) [![github actions](https://github.com/smallnest/goclaw/actions/workflows/go.yaml/badge.svg)](https://github.com/smallnest/goclaw/actions) [![Go Report Card](https://goreportcard.com/badge/github.com/smallnest/goclaw)](https://goreportcard.com/report/github.com/smallnest/goclaw) [![Coverage Status](https://coveralls.io/repos/github/smallnest/goclaw/badge.svg?branch=master)](https://coveralls.io/github/smallnest/goclaw?branch=master)
-
+[![Go Report Card](https://goreportcard.com/badge/github.com/smallnest/goclaw)](https://goreportcard.com/report/github.com/smallnest/goclaw)
 
 ![](docs/goclaw.png)
 
@@ -16,6 +15,7 @@ Go 语言版本的 OpenClaw - 一个功能强大的 AI Agent 框架。
 - 🔧 **灵活配置**：支持 YAML/JSON 配置，热加载
 - 🎯 **多 LLM 提供商**：OpenAI (兼容接口)、Anthropic、OpenRouter，支持故障转移
 - 🌐 **WebSocket Gateway**：内置网关服务，支持实时通信
+- 🖥️ **Web 界面**：内置聊天 Web UI，与 Agent 实时对话（与 HTTP 网关同端口）
 - ⏰ **Cron 调度**：内置定时任务调度器
 - 🖥️ **Browser 自动化**：基于 Chrome DevTools Protocol 的浏览器控制
 
@@ -43,13 +43,13 @@ goclaw 按以下顺序查找配置文件（找到第一个即使用）：
 
 技能按以下顺序加载，**同名技能后面的会覆盖前面的**：
 
-| 顺序 | 路径 | 说明 |
-|-----|------|------|
-| 1 | `传入的自定义目录` | 通过 `NewSkillsLoader()` 指定 |
-| 2 | `workspace/skills/` | 工作区目录 |
-| 3 | `workspace/.goclaw/skills/` | 工作区隐藏目录 |
-| 4 | `<可执行文件路径>/skills/` | 可执行文件同级目录 |
-| 5 | `./skills/` (当前目录) | **最后加载，优先级最高** |
+| 顺序 | 路径                        | 说明                          |
+| ---- | --------------------------- | ----------------------------- |
+| 1    | `传入的自定义目录`          | 通过 `NewSkillsLoader()` 指定 |
+| 2    | `workspace/skills/`         | 工作区目录                    |
+| 3    | `workspace/.goclaw/skills/` | 工作区隐藏目录                |
+| 4    | `<可执行文件路径>/skills/`  | 可执行文件同级目录            |
+| 5    | `./skills/` (当前目录)      | **最后加载，优先级最高**      |
 
 默认 `workspace` 为 `~/.goclaw/workspace`。
 
@@ -235,6 +235,7 @@ goclaw 按以下顺序查找配置文件（找到第一个即使用）：
 ```bash
 # 启动 Agent 服务
 ./goclaw start
+# 启动后可在浏览器打开 http://localhost:8080 使用 Web 聊天界面（与 Agent 实时对话）
 
 # 交互式 TUI 模式
 ./goclaw tui
@@ -277,65 +278,65 @@ goclaw 提供了丰富的命令行工具，主要命令包括：
 
 ### 基本命令
 
-| 命令 | 描述 |
-|-----|------|
-| `goclaw start` | 启动 Agent 服务 |
-| `goclaw tui` | 启动交互式终端界面 |
-| `goclaw agent --message <msg>` | 单次执行 Agent |
-| `goclaw config show` | 显示当前配置 |
+| 命令                           | 描述               |
+| ------------------------------ | ------------------ |
+| `goclaw start`                 | 启动 Agent 服务    |
+| `goclaw tui`                   | 启动交互式终端界面 |
+| `goclaw agent --message <msg>` | 单次执行 Agent     |
+| `goclaw config show`           | 显示当前配置       |
 
 ### Agent 管理
 
-| 命令 | 描述 |
-|-----|------|
-| `goclaw agents list` | 列出所有 agents |
-| `goclaw agents add` | 添加新 agent |
-| `goclaw agents delete <name>` | 删除 agent |
+| 命令                          | 描述            |
+| ----------------------------- | --------------- |
+| `goclaw agents list`          | 列出所有 agents |
+| `goclaw agents add`           | 添加新 agent    |
+| `goclaw agents delete <name>` | 删除 agent      |
 
 ### Channel 管理
 
-| 命令 | 描述 |
-|-----|------|
-| `goclaw channels list` | 列出所有 channels |
-| `goclaw channels status` | 检查 channel 状态 |
-| `goclaw channels login --channel <type>` | 登录到 channel |
+| 命令                                     | 描述              |
+| ---------------------------------------- | ----------------- |
+| `goclaw channels list`                   | 列出所有 channels |
+| `goclaw channels status`                 | 检查 channel 状态 |
+| `goclaw channels login --channel <type>` | 登录到 channel    |
 
 ### Gateway 管理
 
-| 命令 | 描述 |
-|-----|------|
-| `goclaw gateway run` | 运行 WebSocket Gateway |
-| `goclaw gateway install` | 安装为系统服务 |
-| `goclaw gateway status` | 查看 Gateway 状态 |
+| 命令                     | 描述                   |
+| ------------------------ | ---------------------- |
+| `goclaw gateway run`     | 运行 WebSocket Gateway |
+| `goclaw gateway install` | 安装为系统服务         |
+| `goclaw gateway status`  | 查看 Gateway 状态      |
 
 ### Cron 定时任务
 
-| 命令 | 描述 |
-|-----|------|
-| `goclaw cron list` | 列出所有定时任务 |
-| `goclaw cron add` | 添加定时任务 |
-| `goclaw cron edit <id>` | 编辑定时任务 |
-| `goclaw cron run <id>` | 立即运行任务 |
+| 命令                    | 描述             |
+| ----------------------- | ---------------- |
+| `goclaw cron list`      | 列出所有定时任务 |
+| `goclaw cron add`       | 添加定时任务     |
+| `goclaw cron edit <id>` | 编辑定时任务     |
+| `goclaw cron run <id>`  | 立即运行任务     |
 
 ### Browser 自动化
 
-| 命令 | 描述 |
-|-----|------|
-| `goclaw browser status` | 查看浏览器状态 |
-| `goclaw browser open <url>` | 打开 URL |
-| `goclaw browser screenshot` | 截图 |
-| `goclaw browser click <selector>` | 点击元素 |
+| 命令                              | 描述           |
+| --------------------------------- | -------------- |
+| `goclaw browser status`           | 查看浏览器状态 |
+| `goclaw browser open <url>`       | 打开 URL       |
+| `goclaw browser screenshot`       | 截图           |
+| `goclaw browser click <selector>` | 点击元素       |
 
 ### 其他命令
 
-| 命令 | 描述 |
-|-----|------|
-| `goclaw skills list` | 列出所有技能 |
+| 命令                   | 描述         |
+| ---------------------- | ------------ |
+| `goclaw skills list`   | 列出所有技能 |
 | `goclaw sessions list` | 列出所有会话 |
 | `goclaw memory status` | 查看记忆状态 |
-| `goclaw logs` | 查看日志 |
-| `goclaw health` | 健康检查 |
-| `goclaw status` | 状态查看 |
+| `goclaw logs`          | 查看日志     |
+| `goclaw health`        | 健康检查     |
+| `goclaw status`        | 状态查看     |
 
 详细的 CLI 文档请参考 [docs/cli.md](docs/cli.md)
 
@@ -406,14 +407,14 @@ type BaseChannel interface {
 
 goclaw 支持以下环境变量：
 
-| 变量 | 描述 |
-|-----|------|
-| `GOCRAW_CONFIG_PATH` | 配置文件路径 |
-| `GOCRAW_WORKSPACE` | 工作区目录 (默认: `~/.goclaw/workspace`) |
-| `ANTHROPIC_API_KEY` | Anthropic API Key |
-| `OPENAI_API_KEY` | OpenAI API Key |
-| `GOCRAW_GATEWAY_URL` | Gateway WebSocket URL |
-| `GOCRAW_GATEWAY_TOKEN` | Gateway 认证 Token |
+| 变量                   | 描述                                     |
+| ---------------------- | ---------------------------------------- |
+| `GOCRAW_CONFIG_PATH`   | 配置文件路径                             |
+| `GOCRAW_WORKSPACE`     | 工作区目录 (默认: `~/.goclaw/workspace`) |
+| `ANTHROPIC_API_KEY`    | Anthropic API Key                        |
+| `OPENAI_API_KEY`       | OpenAI API Key                           |
+| `GOCRAW_GATEWAY_URL`   | Gateway WebSocket URL                    |
+| `GOCRAW_GATEWAY_TOKEN` | Gateway 认证 Token                       |
 
 ## 常见问题
 

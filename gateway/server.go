@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/subtle"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +20,9 @@ import (
 	"github.com/smallnest/goclaw/session"
 	"go.uber.org/zap"
 )
+
+//go:embed web/*
+var webFS embed.FS
 
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
@@ -123,7 +127,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// 监听上下文取消
 	go func() {
 		<-ctx.Done()
-		_ = s.Stop()
+		s.Stop()
 	}()
 
 	return nil
@@ -142,6 +146,13 @@ func (s *Server) startHTTPServer(ctx context.Context) error {
 
 	// 通用 webhook 端点
 	mux.HandleFunc("/webhook/", s.handleGenericWebhook)
+
+	// WebSocket 端点（与 HTTP 同端口，便于 Web 界面同源连接）
+	mux.HandleFunc(s.wsConfig.Path, s.handleWebSocket)
+
+	// Web 聊天界面（显式处理根路径，避免 FileServer 对 "/" 的 404）
+	mux.HandleFunc("/", s.handleWebIndex)
+	mux.HandleFunc("/index.html", s.handleWebIndex)
 
 	// 创建 HTTP 服务器
 	s.server = &http.Server{
@@ -175,6 +186,10 @@ func (s *Server) startWebSocketServer(ctx context.Context) error {
 
 	// 健康检查端点
 	mux.HandleFunc("/health", s.handleHealth)
+
+	// Web 聊天界面（与 HTTP 端口一致，任一端口打开都能用）
+	mux.HandleFunc("/", s.handleWebIndex)
+	mux.HandleFunc("/index.html", s.handleWebIndex)
 
 	// 创建 WebSocket 服务器
 	s.wsServer = &http.Server{
@@ -261,9 +276,8 @@ func (s *Server) removeConnection(id string) {
 	delete(s.connections, id)
 }
 
-// _getConnection 获取连接 (未使用，保留供将来使用)
-// nolint:unused
-func (s *Server) _getConnection(id string) (*Connection, bool) {
+// getConnection 获取连接
+func (s *Server) getConnection(id string) (*Connection, bool) {
 	s.connectionsMu.RLock()
 	defer s.connectionsMu.RUnlock()
 	conn, ok := s.connections[id]
@@ -287,10 +301,26 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+	json.NewEncoder(w).Encode(map[string]interface{}{
 		"status": "ok",
 		"time":   time.Now().Unix(),
 	})
+}
+
+// handleWebIndex 提供 Web 聊天界面（显式返回 index.html，避免 404）
+func (s *Server) handleWebIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := webFS.ReadFile("web/index.html")
+	if err != nil {
+		logger.Error("Failed to read web index", zap.Error(err))
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(data)
 }
 
 // handleFeishuWebhook 飞书 webhook 处理器
@@ -327,7 +357,7 @@ func (s *Server) handleFeishuWebhook(w http.ResponseWriter, r *http.Request) {
 	// 这里简化处理，实际应该由飞书通道解析并发布
 
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("ok"))
+	w.Write([]byte("ok"))
 }
 
 // handleGenericWebhook 通用 webhook 处理器
@@ -369,7 +399,7 @@ func (s *Server) handleGenericWebhook(w http.ResponseWriter, r *http.Request) {
 	)
 
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("ok"))
+	w.Write([]byte("ok"))
 }
 
 // handleWebSocket WebSocket 连接处理器
@@ -408,7 +438,7 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 			"version":    ProtocolVersion,
 		},
 	}
-	_ = connection.SendJSON(welcome)
+	connection.SendJSON(welcome)
 
 	// 启动心跳
 	go connection.heartbeat()
@@ -473,7 +503,7 @@ func (s *Server) handleWebSocketMessages(conn *Connection) {
 				zap.String("session_id", conn.ID),
 				zap.Error(err))
 			errorResp := NewErrorResponse("", ErrorParseError, "Parse error")
-			_ = conn.SendJSON(errorResp)
+			conn.SendJSON(errorResp)
 			continue
 		}
 
@@ -524,29 +554,37 @@ func (s *Server) broadcastOutbound(ctx context.Context) {
 			logger.Debug("Broadcasting to WebSocket connections",
 				zap.Int("connections", len(s.connections)))
 
-			// 广播到所有连接
+			// 创建通知（只生成一次）
+			notif, err := s.handler.BroadcastNotification("message.outbound", map[string]interface{}{
+				"channel":   msg.Channel,
+				"chat_id":   msg.ChatID,
+				"content":   msg.Content,
+				"timestamp": msg.Timestamp,
+			})
+			if err != nil {
+				logger.Error("Failed to create notification", zap.Error(err))
+				continue
+			}
+
+			// 广播到所有连接，发送失败的连接视为已断开，稍后移除
+			var toRemove []string
 			s.connectionsMu.RLock()
 			for _, conn := range s.connections {
-				// 创建通知
-				notif, err := s.handler.BroadcastNotification("message.outbound", map[string]interface{}{
-					"channel":   msg.Channel,
-					"chat_id":   msg.ChatID,
-					"content":   msg.Content,
-					"timestamp": msg.Timestamp,
-				})
-				if err != nil {
-					logger.Error("Failed to create notification", zap.Error(err))
-					continue
-				}
-
-				// 发送通知
 				if err := conn.SendMessage(websocket.TextMessage, notif); err != nil {
-					logger.Error("Failed to broadcast notification",
+					logger.Warn("Broadcast failed, connection will be removed",
 						zap.String("session_id", conn.ID),
 						zap.Error(err))
+					toRemove = append(toRemove, conn.ID)
 				}
 			}
 			s.connectionsMu.RUnlock()
+
+			for _, id := range toRemove {
+				if conn, ok := s.getConnection(id); ok {
+					conn.Close()
+				}
+				s.removeConnection(id)
+			}
 		}
 	}
 }
@@ -554,9 +592,8 @@ func (s *Server) broadcastOutbound(ctx context.Context) {
 // Connection WebSocket 连接
 type Connection struct {
 	*websocket.Conn
-	ID string
-	// nolint:unused
-	_sessionID   string // 保留供将来使用
+	ID           string
+	sessionID    string
 	pingInterval time.Duration
 	pongTimeout  time.Duration
 	mu           sync.Mutex
@@ -599,17 +636,20 @@ func (c *Connection) heartbeat() {
 		return c.SetReadDeadline(time.Now().Add(c.pongTimeout))
 	})
 
-	for range ticker.C {
-		c.mu.Lock()
-		if err := c.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	for {
+		select {
+		case <-ticker.C:
+			c.mu.Lock()
+			if err := c.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+				c.mu.Unlock()
+				return
+			}
+			if err := c.WriteMessage(websocket.PingMessage, nil); err != nil {
+				c.mu.Unlock()
+				return
+			}
 			c.mu.Unlock()
-			return
 		}
-		if err := c.WriteMessage(websocket.PingMessage, nil); err != nil {
-			c.mu.Unlock()
-			return
-		}
-		c.mu.Unlock()
 	}
 }
 
@@ -620,7 +660,7 @@ func (c *Connection) Close() error {
 
 	// 发送关闭帧
 	message := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")
-	_ = c.WriteMessage(websocket.CloseMessage, message)
+	c.WriteMessage(websocket.CloseMessage, message)
 
 	// 关闭连接
 	return c.Conn.Close()

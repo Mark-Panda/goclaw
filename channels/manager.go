@@ -166,6 +166,11 @@ func (m *Manager) DispatchOutbound(ctx context.Context) error {
 				zap.String("chat_id", msg.ChatID),
 				zap.Int("content_length", len(msg.Content)))
 
+			// websocket 由 gateway 自行广播，不经过通道管理器
+			if msg.Channel == "websocket" {
+				continue
+			}
+
 			// 查找对应的通道
 			channel, ok := m.Get(msg.Channel)
 			if !ok {
